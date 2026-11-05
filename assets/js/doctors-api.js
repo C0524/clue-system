@@ -3,9 +3,10 @@
     return global.ClueHttpClient && typeof global.ClueHttpClient.request === 'function';
   }
 
-  async function listDoctors(vm) {
+  async function listDoctors(vm, includeInactive) {
     if (!ensureHttp()) return { code: 500, msg: 'HTTP client not ready' };
-    return global.ClueHttpClient.request(vm, '/api/doctors');
+    const url = includeInactive ? '/api/doctors' : '/api/doctors?activeOnly=true';
+    return global.ClueHttpClient.request(vm, url);
   }
 
   async function addDoctor(vm, payload) {
@@ -32,10 +33,19 @@
     });
   }
 
+  async function restoreDoctor(vm, payload) {
+    if (!ensureHttp()) return { code: 500, msg: 'HTTP client not ready' };
+    return global.ClueHttpClient.request(vm, '/api/restoreDoctor', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
   global.ClueDoctorsApi = {
     listDoctors: listDoctors,
     addDoctor: addDoctor,
     updateDoctor: updateDoctor,
     delDoctor: delDoctor,
+    restoreDoctor: restoreDoctor,
   };
 })(window);

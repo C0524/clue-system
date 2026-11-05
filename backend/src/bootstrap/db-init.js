@@ -162,6 +162,16 @@ async function runStartupDbMigrations(ctx) {
     }
   } catch (e) { console.warn('ensure preCase check failed', e.message || e); }
 
+  // 确保 users 表包含 status 字段，并默认全部为在职，避免历史账号被误判为停用
+  try {
+    const colUserStatus = await query("SHOW COLUMNS FROM users LIKE 'status'");
+    if (!colUserStatus || colUserStatus.length === 0) {
+      await execute("ALTER TABLE users ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT '在职'");
+    } else {
+      await execute("UPDATE users SET status = '在职' WHERE status IS NULL OR status = ''");
+    }
+  } catch (e) { console.warn('ensure users.status check failed', e.message || e); }
+
   // 确保 doctors 表包含 operator 字段（运营人员）
   try {
     const colDocOp = await query("SHOW COLUMNS FROM doctors LIKE 'operator'");
@@ -170,6 +180,16 @@ async function runStartupDbMigrations(ctx) {
       console.log('Added operator column to doctors');
     }
   } catch (e) { console.warn('ensure doctors.operator check failed', e.message || e); }
+
+  // 确保 doctors 表包含 status 字段，并默认全部为合作中，保留历史数据但不出现在当前运营选项中
+  try {
+    const colDocStatus = await query("SHOW COLUMNS FROM doctors LIKE 'status'");
+    if (!colDocStatus || colDocStatus.length === 0) {
+      await execute("ALTER TABLE doctors ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT '合作中'");
+    } else {
+      await execute("UPDATE doctors SET status = '合作中' WHERE status IS NULL OR status = ''");
+    }
+  } catch (e) { console.warn('ensure doctors.status check failed', e.message || e); }
 
   // 确保用于记录导入被跳过原因的审计表存在
   try {

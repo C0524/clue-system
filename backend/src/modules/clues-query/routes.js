@@ -327,7 +327,7 @@ function registerCluesQueryRoutes(deps) {
       let merged = rows || [];
       if (req.user.role === '主管' || req.user.role === '超级管理员') {
         try {
-          const userRows = await query("SELECT username AS name FROM users WHERE role = '套电' ORDER BY username ASC");
+          const userRows = await query("SELECT username AS name FROM users WHERE role = '套电' AND COALESCE(status, '在职') NOT IN ('离职', '停用', '停运', '已停用', 'inactive', 'disabled') ORDER BY username ASC");
           const existingNames = new Set(merged.map(r => r.name));
           (userRows || []).forEach(r => {
             if (r.name && !existingNames.has(r.name)) {

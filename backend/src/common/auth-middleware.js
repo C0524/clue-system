@@ -19,8 +19,8 @@ function createAuthMiddleware(deps) {
       const username = payload.u || '';
       if (!username) return res.status(401).json({ code: 401, msg: '授权信息无效' });
 
-      const userRows = await query('SELECT username, role FROM users WHERE username = ? LIMIT 1', [username]);
-      if (!userRows || userRows.length === 0) return res.status(401).json({ code: 401, msg: '账号不存在' });
+      const userRows = await query("SELECT username, role FROM users WHERE username = ? AND COALESCE(status, '在职') NOT IN ('离职', '停用', '停运', '已停用', 'inactive', 'disabled') LIMIT 1", [username]);
+      if (!userRows || userRows.length === 0) return res.status(401).json({ code: 401, msg: '账号不存在或已停用' });
 
       const role = normalizeUserRole(userRows[0].role || '');
       req.user = { username, role };

@@ -1,8 +1,24 @@
 (function (global) {
-  async function listUsers(vm) {
+  function isActiveUserStatus(value) {
+    const status = (value === null || typeof value === 'undefined') ? '' : String(value).trim();
+    if (!status) return true;
+    const normalized = status.toLowerCase();
+    return !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(status)
+      && !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(normalized);
+  }
+
+  function isActiveDoctorStatus(value) {
+    const status = (value === null || typeof value === 'undefined') ? '' : String(value).trim();
+    if (!status) return true;
+    const normalized = status.toLowerCase();
+    return !['停止合作', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped', '离职'].includes(status)
+      && !['停止合作', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped', '离职'].includes(normalized);
+  }
+
+  async function listUsers(vm, includeInactive) {
     return (global.ClueUsersApi && typeof global.ClueUsersApi.listUsers === 'function')
-      ? await global.ClueUsersApi.listUsers(vm)
-      : await vm.apiCall('/api/users');
+      ? await global.ClueUsersApi.listUsers(vm, includeInactive)
+      : await vm.apiCall(includeInactive ? '/api/users' : '/api/users?activeOnly=true');
   }
 
   async function changeUserPasswordReq(vm, username, newPassword) {
@@ -19,10 +35,10 @@
       : await vm.apiCall('/api/updateUserRole', { method: 'POST', body: JSON.stringify(payload) });
   }
 
-  async function listDoctors(vm) {
+  async function listDoctors(vm, includeInactive) {
     return (global.ClueDoctorsApi && typeof global.ClueDoctorsApi.listDoctors === 'function')
-      ? await global.ClueDoctorsApi.listDoctors(vm)
-      : await vm.apiCall('/api/doctors');
+      ? await global.ClueDoctorsApi.listDoctors(vm, includeInactive)
+      : await vm.apiCall(includeInactive ? '/api/doctors' : '/api/doctors?activeOnly=true');
   }
 
   async function addUserReq(vm, payload) {
@@ -35,6 +51,12 @@
     return (global.ClueUsersApi && typeof global.ClueUsersApi.delUser === 'function')
       ? await global.ClueUsersApi.delUser(vm, payload)
       : await vm.apiCall('/api/delUser', { method: 'POST', body: JSON.stringify(payload || {}) });
+  }
+
+  async function restoreUserReq(vm, payload) {
+    return (global.ClueUsersApi && typeof global.ClueUsersApi.restoreUser === 'function')
+      ? await global.ClueUsersApi.restoreUser(vm, payload)
+      : await vm.apiCall('/api/restoreUser', { method: 'POST', body: JSON.stringify(payload || {}) });
   }
 
   async function addDoctorReq(vm, payload) {
@@ -53,6 +75,12 @@
     return (global.ClueDoctorsApi && typeof global.ClueDoctorsApi.delDoctor === 'function')
       ? await global.ClueDoctorsApi.delDoctor(vm, payload)
       : await vm.apiCall('/api/delDoctor', { method: 'POST', body: JSON.stringify(payload || {}) });
+  }
+
+  async function restoreDoctorReq(vm, payload) {
+    return (global.ClueDoctorsApi && typeof global.ClueDoctorsApi.restoreDoctor === 'function')
+      ? await global.ClueDoctorsApi.restoreDoctor(vm, payload)
+      : await vm.apiCall('/api/restoreDoctor', { method: 'POST', body: JSON.stringify(payload || {}) });
   }
 
   async function fetchAssignableRows(vm, payload) {
@@ -76,15 +104,17 @@
 
   function buildConsultList(vm) {
     vm.consultList = (vm.userList || []).filter(function (u) {
-      return u && (u.role === '咨询' || u.role === '套电' || u.role === '医助' || u.role === '主管');
+      if (!u || !u.username) return false;
+      if (!isActiveUserStatus(u.status)) return false;
+      return u.role === '咨询' || u.role === '套电' || u.role === '医助' || u.role === '主管';
     });
     if (!vm.consultList || vm.consultList.length === 0) {
-      vm.consultList = (vm.userList || []).filter(function (u) { return u && u.username; });
+      vm.consultList = (vm.userList || []).filter(function (u) { return u && u.username && isActiveUserStatus(u.status); });
     }
     vm.assignTarget = vm.assignTarget || (vm.consultList && vm.consultList.length ? vm.consultList[0].username : '');
   }
 
-  async function getUsers(vm) {
+  async function getUsers(vm, includeInactive) {
     try {
       var role = (vm.user && vm.user.role) ? String(vm.user.role).trim() : '';
       if (role === '咨询') {
@@ -93,7 +123,7 @@
       }
     } catch (_) {}
 
-    var d = await listUsers(vm);
+    var d = await listUsers(vm, includeInactive);
 
     if (d && d.code === 200) {
       vm.userList = d.data || [];
@@ -148,9 +178,14 @@
     }
   }
 
-  async function getDoctors(vm) {
-    var d = await listDoctors(vm);
-    if (d && d.code === 200) vm.doctorList = d.data;
+  async function getDoctors(vm, includeInactive) {
+    var d = await listDoctors(vm, includeInactive);
+    if (d && d.code === 200) {
+      vm.doctorList = Array.isArray(d.data) ? d.data.filter(function (doctor) {
+        if (includeInactive) return doctor;
+        return doctor && isActiveDoctorStatus(doctor.status);
+      }) : [];
+    }
   }
 
   async function addUser(vm) {
@@ -169,10 +204,10 @@
   }
 
   async function delUser(vm, username) {
-    if (!confirm('确定删除用户 ' + username + ' 吗？')) return;
+    if (!confirm('确定停用用户 ' + username + ' 吗？')) return;
     var data = await delUserReq(vm, { username: username });
     if (data && data.code === 200) {
-      vm.showMsg('用户删除成功');
+      vm.showMsg('用户停用成功');
       await getUsers(vm);
     }
   }
@@ -221,10 +256,10 @@
   }
 
   async function delDoctor(vm, name) {
-    if (!confirm('确定删除医生 ' + name + ' 吗？')) return;
+    if (!confirm('确定停用医生 ' + name + ' 吗？')) return;
     var data = await delDoctorReq(vm, { name: name });
     if (data && data.code === 200) {
-      vm.showMsg('医生删除成功');
+      vm.showMsg('医生停用成功');
       await getDoctors(vm);
     }
   }
@@ -244,6 +279,7 @@
         var allUsers = usersResp.data;
         var consultUsers = allUsers.filter(function (u) {
           if (!u || !u.username) return false;
+          if (!isActiveUserStatus(u.status)) return false;
           var role = (u.role || '').trim();
           return role === '咨询' || role === '主管';
         });

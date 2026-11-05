@@ -1118,18 +1118,25 @@
         </div>
 
         <div class="card" style="margin-top:12px;padding:8px;">
-          <div style="font-weight:700;margin-bottom:6px">用户列表</div>
+          <div style="font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span>用户列表</span>
+            <button class="action-btn" @click="showInactiveUsers = !showInactiveUsers; getUsers(showInactiveUsers)">
+              {{ showInactiveUsers ? '仅看在职' : '查看已停用' }}
+            </button>
+          </div>
           <table class="list-table" width="100%">
-            <thead><tr><th style="text-align:center">用户名</th><th style="text-align:center">角色</th><th style="text-align:center">密码</th><th style="text-align:center">操作</th></tr></thead>
+            <thead><tr><th style="text-align:center">用户名</th><th style="text-align:center">角色</th><th style="text-align:center">状态</th><th style="text-align:center">密码</th><th style="text-align:center">操作</th></tr></thead>
             <tbody>
               <tr v-for="u in userList">
                 <td>{{u.username}}</td>
                 <td>{{u.role}}</td>
+                <td>{{u.status || '在职'}}</td>
                 <td>******</td>
                 <td style="text-align:center">
                   <button class="action-btn" title="修改密码" @click="changeUserPassword(u.username)">修改</button>
                   <button class="action-btn" title="修改角色" @click="changeUserRole(u.username)">修改角色</button>
-                  <button class="action-btn" title="删除" @click="delUser(u.username)">删除</button>
+                  <button v-if="!(u.status && ['离职','停用','停运','已停用','inactive','disabled','stopped'].includes(String(u.status).trim()))" class="action-btn" title="停用" @click="delUser(u.username)">停用</button>
+                  <button v-else class="action-btn" title="恢复" @click="restoreUser(u.username)">恢复</button>
                 </td>
               </tr>
             </tbody>
@@ -1150,9 +1157,14 @@
         </div>
 
         <div class="card" style="margin-top:12px;padding:8px;">
-          <div style="font-weight:700;margin-bottom:6px">医生列表</div>
+          <div style="font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span>医生列表</span>
+            <button class="action-btn" @click="showInactiveDoctors = !showInactiveDoctors; getDoctors(showInactiveDoctors)">
+              {{ showInactiveDoctors ? '仅看合作中' : '查看已停用' }}
+            </button>
+          </div>
           <table class="list-table" width="100%">
-            <thead><tr><th style="text-align:center">医生姓名</th><th style="text-align:center">科室</th><th style="text-align:center">运营人员</th><th style="text-align:center">操作</th></tr></thead>
+            <thead><tr><th style="text-align:center">医生姓名</th><th style="text-align:center">科室</th><th style="text-align:center">运营人员</th><th style="text-align:center">状态</th><th style="text-align:center">操作</th></tr></thead>
             <tbody>
               <tr v-for="d in doctorList">
                 <td>{{d.name}}</td>
@@ -1160,6 +1172,7 @@
                 <td v-else>{{d.dept}}</td>
                 <td v-if="editingDoctor && editingDoctor.name===d.name"><input v-model="editingDoctor.operator" style="width:140px;padding:4px;border:1px solid #ddd;border-radius:4px;"></td>
                 <td v-else>{{d.operator || '-'}}</td>
+                <td>{{d.status || '合作中'}}</td>
                 <td style="text-align:center">
                   <template v-if="editingDoctor && editingDoctor.name===d.name">
                     <button class="action-btn" title="保存" @click="saveDoctorEdit">保存</button>
@@ -1167,7 +1180,8 @@
                   </template>
                   <template v-else>
                     <button class="action-btn" title="编辑" @click="startEditDoctor(d)">编辑</button>
-                    <button class="action-btn" title="删除" @click="delDoctor(d.name)">删除</button>
+                    <button v-if="!(d.status && ['停止合作','停用','停运','已停用','inactive','disabled','stopped','离职'].includes(String(d.status).trim()))" class="action-btn" title="停用" @click="delDoctor(d.name)">停用</button>
+                    <button v-else class="action-btn" title="恢复" @click="restoreDoctor(d.name)">恢复</button>
                   </template>
                 </td>
               </tr>
@@ -2047,8 +2061,10 @@ window.app = new Vue({
     form:{taoRen:"",channel:"",name:"",gender:"",age:"",phone:"",wechat:"",doctor:"",department:"",content:""},
     list:[],bookList:[],showList:[],showBookList:[],publicPoolList:[],showPublicPoolList:[],
     userList:[],newUser:"",newPwd:"",newRole:"咨询",
+    showInactiveUsers:false,
     taoRenList:[],newTaoName:"",
     doctorList:[],newDoc:{name:"",dept:"",operator:""},editingDoctor:null,
+    showInactiveDoctors:false,
     logs:[],
     logClueId:'',logStart:'',logEnd:'',
     logCurrentPage:1,logPageSize:50,logTotal:0,logTotalPage:1,
@@ -4431,9 +4447,9 @@ window.app = new Vue({
         this.assignTarget = this.consultList && this.consultList.length ? this.consultList[0].username : '';
       }
     },
-    async getUsers(){
+    async getUsers(includeInactive){
       if(window.ClueSettingsModule && typeof window.ClueSettingsModule.getUsers === 'function'){
-        return window.ClueSettingsModule.getUsers(this);
+        return window.ClueSettingsModule.getUsers(this, !!includeInactive);
       }
       // 咨询角色无账号管理权限时，不请求 /api/users，避免 403 刷屏。
       try{
@@ -4443,15 +4459,22 @@ window.app = new Vue({
           return;
         }
       }catch(e){}
-      const d = await this.fetchUsers();
+      const d = await this.fetchUsers(!!includeInactive);
       if(d && d.code===200){
         this.userList = d.data || [];
+        const isActiveUser = (u) => {
+          const status = (u && (u.status || '') !== null && typeof u.status !== 'undefined') ? String(u.status).trim() : '';
+          if (!status) return true;
+          const norm = status.toLowerCase();
+          return !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(status)
+            && !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(norm);
+        };
         // populate consultList so appointment-person dropdown can show options
         // include 咨询, 套电, 医助 and 主管 roles as appointment/book users
-        this.consultList = (this.userList || []).filter(u => u && (u.role === '咨询' || u.role === '套电' || u.role === '医助' || u.role === '主管'));
-        // fallback: if still empty, include any user that has a username
+        this.consultList = (this.userList || []).filter(u => u && isActiveUser(u) && (u.role === '咨询' || u.role === '套电' || u.role === '医助' || u.role === '主管'));
+        // fallback: if still empty, include any active user that has a username
         if(!this.consultList || this.consultList.length === 0){
-          this.consultList = (this.userList || []).filter(u => u && u.username);
+          this.consultList = (this.userList || []).filter(u => u && u.username && isActiveUser(u));
         }
         // keep existing assignTarget if set, otherwise pick first available account
         this.assignTarget = this.assignTarget || (this.consultList && this.consultList.length ? this.consultList[0].username : '');
@@ -4510,9 +4533,17 @@ window.app = new Vue({
         const usersResp = await this.fetchUsers();
         if(usersResp && usersResp.code === 200 && Array.isArray(usersResp.data)){
           const allUsers = usersResp.data;
+          const isActiveUser = (u) => {
+            const status = (u && (u.status || '') !== null && typeof u.status !== 'undefined') ? String(u.status).trim() : '';
+            if (!status) return true;
+            const norm = status.toLowerCase();
+            return !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(status)
+              && !['离职', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped'].includes(norm);
+          };
           // 分配下拉：保留咨询账号，并额外加入主管账号
           const consultUsers = allUsers.filter(u => {
             if(!u || !u.username) return false;
+            if(!isActiveUser(u)) return false;
             const role = (u.role || '').trim();
             return role === '咨询' || role === '主管';
           });
@@ -4670,11 +4701,22 @@ window.app = new Vue({
       if(window.ClueSettingsModule && typeof window.ClueSettingsModule.delUser === 'function'){
         return window.ClueSettingsModule.delUser(this, username);
       }
-      if(!confirm('确定删除用户 '+username+' 吗？'))return;
+      if(!confirm('确定停用用户 '+username+' 吗？'))return;
       const data = await this.removeUser({ username });
       if(data.code===200){
-        this.showMsg('用户删除成功');
+        this.showMsg('用户停用成功');
         this.getUsers();
+      }
+    },
+    async restoreUser(username){
+      if(!confirm('确定恢复用户 '+username+' 吗？'))return;
+      const payload = { username };
+      const data = (window.ClueUsersApi && typeof window.ClueUsersApi.restoreUser === 'function')
+        ? await window.ClueUsersApi.restoreUser(this, payload)
+        : await this.apiCall('/api/restoreUser', { method:'POST', body: JSON.stringify(payload) });
+      if(data && data.code === 200){
+        this.showMsg('用户恢复成功');
+        this.getUsers(this.showInactiveUsers);
       }
     },
     async changeUserPassword(username){
@@ -4711,12 +4753,21 @@ window.app = new Vue({
         else{ this.showMsg((res && res.msg) ? res.msg : '修改失败','error'); }
       }catch(e){ this.isLoading = false; console.error('changeUserRole error', e); this.showMsg('修改失败','error'); }
     },
-    async getDoctors(){
+    async getDoctors(includeInactive){
       if(window.ClueSettingsModule && typeof window.ClueSettingsModule.getDoctors === 'function'){
-        return window.ClueSettingsModule.getDoctors(this);
+        return window.ClueSettingsModule.getDoctors(this, !!includeInactive);
       }
-      const d = await this.fetchDoctors();
-      if(d.code===200)this.doctorList=d.data;
+      const d = await this.fetchDoctors(!!includeInactive);
+      if(d.code===200){
+        const isActiveDoctor = (doc) => {
+          const status = (doc && (doc.status || '') !== null && typeof doc.status !== 'undefined') ? String(doc.status).trim() : '';
+          if (!status) return true;
+          const norm = status.toLowerCase();
+          return !['停止合作', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped', '离职'].includes(status)
+            && !['停止合作', '停用', '停运', '已停用', 'inactive', 'disabled', 'stopped', '离职'].includes(norm);
+        };
+        this.doctorList = Array.isArray(d.data) ? (includeInactive ? d.data : d.data.filter(doc => doc && isActiveDoctor(doc))) : [];
+      }
     },
     async addDoctor(){
       if(window.ClueSettingsModule && typeof window.ClueSettingsModule.addDoctor === 'function'){
@@ -4759,11 +4810,22 @@ window.app = new Vue({
       if(window.ClueSettingsModule && typeof window.ClueSettingsModule.delDoctor === 'function'){
         return window.ClueSettingsModule.delDoctor(this, name);
       }
-      if(!confirm('确定删除医生 '+name+' 吗？'))return;
+      if(!confirm('确定停用医生 '+name+' 吗？'))return;
       const data = await this.removeDoctor({ name });
       if(data.code===200){
-        this.showMsg('医生删除成功');
+        this.showMsg('医生停用成功');
         this.getDoctors();
+      }
+    },
+    async restoreDoctor(name){
+      if(!confirm('确定恢复医生 '+name+' 吗？'))return;
+      const payload = { name };
+      const data = (window.ClueDoctorsApi && typeof window.ClueDoctorsApi.restoreDoctor === 'function')
+        ? await window.ClueDoctorsApi.restoreDoctor(this, payload)
+        : await this.apiCall('/api/restoreDoctor', { method:'POST', body: JSON.stringify(payload) });
+      if(data && data.code === 200){
+        this.showMsg('医生恢复成功');
+        this.getDoctors(this.showInactiveDoctors);
       }
     },
     // 话单筛选：套电人员选项（来自已录入线索的 taoRen 去重）
@@ -5413,15 +5475,15 @@ window.app = new Vue({
         ? await window.ClueVisitsApi.clueImages(this, clueId)
         : await this.apiCall('/api/clueImages?clueId=' + clueId);
     },
-    async fetchUsers(){
+    async fetchUsers(includeInactive){
       return (window.ClueUsersApi && typeof window.ClueUsersApi.listUsers === 'function')
-        ? await window.ClueUsersApi.listUsers(this)
-        : await this.apiCall('/api/users');
+        ? await window.ClueUsersApi.listUsers(this, !!includeInactive)
+        : await this.apiCall(includeInactive ? '/api/users' : '/api/users?activeOnly=true');
     },
-    async fetchDoctors(){
+    async fetchDoctors(includeInactive){
       return (window.ClueDoctorsApi && typeof window.ClueDoctorsApi.listDoctors === 'function')
-        ? await window.ClueDoctorsApi.listDoctors(this)
-        : await this.apiCall('/api/doctors');
+        ? await window.ClueDoctorsApi.listDoctors(this, !!includeInactive)
+        : await this.apiCall(includeInactive ? '/api/doctors' : '/api/doctors?activeOnly=true');
     },
     async createUser(payload){
       return (window.ClueUsersApi && typeof window.ClueUsersApi.addUser === 'function')

@@ -15,7 +15,7 @@ function registerAuthUsersRoutes(deps) {
       const username = body.username;
       const password = body.password;
       if (!username || !password) return res.json({ code: 400, msg: '用户名或密码为空' });
-      const rows = await query('SELECT username,password,role FROM users WHERE username = ?', [username]);
+      const rows = await query("SELECT username,password,role FROM users WHERE username = ? AND COALESCE(status, '在职') NOT IN ('离职', '停用', '停运', '已停用', 'inactive', 'disabled')", [username]);
       const user = rows[0];
       if (!user || !bcrypt.compareSync(password, user.password)) return res.json({ code: 400, msg: '用户名或密码错误' });
       const auth = createAuthToken(user.username);
@@ -28,7 +28,14 @@ function registerAuthUsersRoutes(deps) {
 
   app.get('/api/users', authMiddleware, adminOnly, async (req, res) => {
     try {
-      const rows = await query('SELECT username,role FROM users');
+      const activeOnly = req.query && (req.query.activeOnly === '1' || req.query.activeOnly === 'true' || req.query.activeOnly === 'yes');
+      let sql = 'SELECT username, role, status FROM users';
+      const params = [];
+      if (activeOnly) {
+        sql += " WHERE COALESCE(status, '在职') NOT IN ('离职', '停用', '停运', '已停用', 'inactive', 'disabled')";
+      }
+      sql += ' ORDER BY username ASC';
+      const rows = await query(sql, params);
       return res.json({ code: 200, data: rows });
     } catch (e) {
       console.error(e);
@@ -44,7 +51,7 @@ function registerAuthUsersRoutes(deps) {
       const role = body.role;
       if (!username || !password || !role) return res.json({ code: 400, msg: '参数不完整' });
       const hash = bcrypt.hashSync(password, 10);
-      await execute('INSERT INTO users (username,password,role) VALUES (?,?,?)', [username, hash, role]);
+      await execute("INSERT INTO users (username,password,role,status) VALUES (?,?,?,?)", [username, hash, role, '在职']);
       await addLog(req.user.username, `添加账号：${username}`);
       return res.json({ code: 200 });
     } catch (e) {
@@ -57,12 +64,26 @@ function registerAuthUsersRoutes(deps) {
     try {
       const body = req.body || {};
       const username = body.username;
-      await execute('DELETE FROM users WHERE username = ?', [username]);
-      await addLog(req.user.username, `删除账号：${username}`);
+      await execute("UPDATE users SET status = '离职' WHERE username = ?", [username]);
+      await addLog(req.user.username, `停用账号：${username}`);
       return res.json({ code: 200 });
     } catch (e) {
       console.error(e);
       return res.json({ code: 500, msg: '删除失败' });
+    }
+  });
+
+  app.post('/api/restoreUser', authMiddleware, adminOnly, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const username = body.username;
+      if (!username) return res.json({ code: 400, msg: '用户名为空' });
+      await execute("UPDATE users SET status = '在职' WHERE username = ?", [username]);
+      await addLog(req.user.username, `恢复账号：${username}`);
+      return res.json({ code: 200 });
+    } catch (e) {
+      console.error(e);
+      return res.json({ code: 500, msg: '恢复失败' });
     }
   });
 

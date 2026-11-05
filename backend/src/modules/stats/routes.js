@@ -76,14 +76,14 @@ function registerStatsRoutes(deps) {
         clues = clues.filter((c) => !isAdminImportedClue(c));
         allClues = allClues.filter((c) => !isAdminImportedClue(c));
       }
-      const doctors = await query('SELECT * FROM doctors');
+      const doctors = await query("SELECT * FROM doctors WHERE COALESCE(status, '合作中') NOT IN ('停止合作', '停用', '停运', '已停用', 'inactive', 'disabled')");
       let taoRenList = [];
       try {
         const distinct = Array.from(new Set(clues.map((c) => (c && c.taoRen ? ('' + c.taoRen).trim() : '')).filter(Boolean)));
         const byClues = distinct.map((n) => ({ name: n }));
         let usersList = [];
         try {
-          usersList = await query("SELECT username,role FROM users WHERE role IN ('套电','咨询','医助','主管')");
+          usersList = await query("SELECT username,role FROM users WHERE role IN ('套电','咨询','医助','主管') AND COALESCE(status, '在职') NOT IN ('离职', '停用', '停运', '已停用', 'inactive', 'disabled')");
         } catch (_) {
           usersList = [];
         }
