@@ -162,10 +162,12 @@ function registerCluesQueryRoutes(deps) {
         'SELECT clues.*, (SELECT user FROM visits WHERE clueId = clues.id ORDER BY time ASC LIMIT 1) AS firstVisitUser FROM clues';
 
       if (body.id && !wantAll) {
-        sql = SELECT_CLAUSES + ' WHERE id = ?';
+        sql = SELECT_CLAUSES + " WHERE id = ? AND (COALESCE(revisitGroupId, '') = '') AND COALESCE(book, '') <> '已预约' AND COALESCE(arrive, '') NOT IN ('已到诊', '已到院')";
         params.push(body.id);
       } else {
         sql = SELECT_CLAUSES + ' WHERE 1=1';
+        sql += " AND COALESCE(book, '') <> '已预约'";
+        sql += " AND COALESCE(arrive, '') NOT IN ('已到诊', '已到院')";
         sql += " AND (COALESCE(revisitGroupId, '') = '')";
         if (!body.includeExpired && !wantAll) {
           sql += ` AND NOT ${buildExpiredRuleExpr('clues', hasExpired)}`;
@@ -473,7 +475,7 @@ function registerCluesQueryRoutes(deps) {
     try {
       const params = [];
       let sql =
-        "SELECT clues.*, (SELECT user FROM visits WHERE clueId = clues.id ORDER BY time ASC LIMIT 1) AS firstVisitUser FROM clues WHERE book = '已预约'";
+        "SELECT clues.*, (SELECT user FROM visits WHERE clueId = clues.id ORDER BY time ASC LIMIT 1) AS firstVisitUser FROM clues WHERE book = '已预约' AND COALESCE(arrive, '') NOT IN ('已到诊', '已到院')";
       if (req.query && req.query.id) {
         sql += ' AND id = ?';
         params.push(req.query.id);
@@ -536,6 +538,65 @@ function registerCluesQueryRoutes(deps) {
     } catch (e) {
       console.error('bookList error', e);
       return res.json({ code: 500, msg: '查询失败' });
+    }
+  });
+
+  app.get('/api/menuCounts', authMiddleware, async (req, res) => {
+    try {
+      const role = req.user && req.user.role;
+      const username = req.user && req.user.username;
+      if (role === '医助') {
+        return res.json({ code: 200, data: { total: 0, publicPool: 0, pendingVisit: 0, arrivedVisit: 0 } });
+      }
+
+      const appendRoleFilter = (alias, params) => {
+        let suffix = '';
+        if (role === '咨询') {
+          suffix += ` AND ${buildConsultAssigneeExpr(alias)} = ?`;
+          params.push(username);
+        } else if (role === '套电') {
+          suffix += ` AND ${alias}.username = ?`;
+          params.push(username);
+        } else if (!(role === '主管' || role === '超级管理员' || role === '套电' || role === '运营' || role === '数据')) {
+          suffix += ` AND ${alias}.username = ?`;
+          params.push(username);
+        }
+        return suffix;
+      };
+
+      const countOne = async (sql, params) => {
+        const rows = await query(sql, params);
+        return rows && rows[0] ? Number(rows[0].cnt || 0) : 0;
+      };
+
+      const grandParams = [];
+      let grandSql = 'SELECT COUNT(*) AS cnt FROM clues WHERE 1=1';
+      grandSql += appendRoleFilter('clues', grandParams);
+      const total = await countOne(grandSql, grandParams);
+
+      const publicParams = [];
+      let publicSql = 'SELECT COUNT(*) AS cnt FROM clues WHERE 1=1';
+      publicSql += " AND (COALESCE(revisitGroupId, '') = '')";
+      const hasExpired = await ensureExpiredColumnFlag();
+      publicSql += ` AND ${buildExpiredRuleExpr('clues', hasExpired)}`;
+      publicSql += appendRoleFilter('clues', publicParams);
+      const publicPool = await countOne(publicSql, publicParams);
+
+      const pendingParams = [];
+      let pendingSql = "SELECT COUNT(*) AS cnt FROM clues WHERE book = '已预约'";
+      pendingSql += " AND COALESCE(arrive, '') NOT IN ('已到诊', '已到院')";
+      pendingSql += appendRoleFilter('clues', pendingParams);
+      const pendingVisit = await countOne(pendingSql, pendingParams);
+
+      const arrivedParams = [];
+      let arrivedSql = "SELECT COUNT(*) AS cnt FROM clues WHERE COALESCE(arrive, '') IN ('已到诊', '已到院')";
+      arrivedSql += appendRoleFilter('clues', arrivedParams);
+      const arrivedVisit = await countOne(arrivedSql, arrivedParams);
+
+      return res.json({ code: 200, data: { total, publicPool, pendingVisit, arrivedVisit } });
+    } catch (e) {
+      console.error('menuCounts error', e);
+      return res.json({ code: 500, msg: '汇总统计失败' });
     }
   });
 }

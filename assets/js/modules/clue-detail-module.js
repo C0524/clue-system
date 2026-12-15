@@ -112,7 +112,7 @@
         console.warn('validate booking required fields failed', e);
       }
 
-      if (vm.user && vm.user.role === '医助' && vm.tab == 6 && !assistantBookedVisitDateOnly) {
+      if (vm.user && vm.user.role === '医助' && (vm.tab == 6 || vm.tab == 9) && !assistantBookedVisitDateOnly) {
         var md = (vm.editDetail && vm.editDetail.medicineDay) ? String(vm.editDetail.medicineDay) : '';
         var needDosageForm = !(md && md.startsWith('未'));
         var required = ['medicineDay', 'regFee', 'cost', 'treatmentFee'];
@@ -209,6 +209,15 @@
       vm.detailEditing = false;
       vm.showMsg('保存成功');
       await vm.refreshCurrentTabAfterSave();
+      if (vm.tab == 9) {
+        var refreshedRevisit = (vm.revisitList || []).find(function (item) {
+          return String(item.id) === String(vm.currentDetail && vm.currentDetail.id);
+        });
+        if (refreshedRevisit) {
+          vm.currentDetail = Object.assign({}, vm.currentDetail || {}, refreshedRevisit);
+          vm.editDetail = JSON.parse(JSON.stringify(vm.currentDetail));
+        }
+      }
     } catch (e) {
       console.error('saveDetailEdits error', e);
       vm.showMsg('保存失败', 'error');

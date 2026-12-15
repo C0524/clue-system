@@ -63,7 +63,7 @@ function registerVisitRoutes(deps) {
   app.get('/api/revisitList', authMiddleware, async (req, res) => {
     try {
       let params = [];
-      let baseSql = "SELECT clues.*, (SELECT user FROM visits WHERE clueId = clues.id ORDER BY time ASC LIMIT 1) AS firstVisitUser FROM clues WHERE book = '已预约' AND arrive = '已到诊'";
+      let baseSql = "SELECT clues.*, (SELECT user FROM visits WHERE clueId = clues.id ORDER BY time ASC LIMIT 1) AS firstVisitUser FROM clues WHERE COALESCE(arrive, '') IN ('已到诊', '已到院')";
       if (req.user && req.user.role === '咨询') {
         baseSql += " AND COALESCE(assignedTo, '') = ?";
         params.push(req.user.username);
@@ -82,7 +82,7 @@ function registerVisitRoutes(deps) {
       baseSql += ' ORDER BY createTime DESC';
       const rows = await query(baseSql, params);
 
-      let countsSql = "SELECT COALESCE(revisitGroupId, id) as g, COUNT(*) as c FROM clues WHERE book = '已预约' AND arrive = '已到诊'";
+      let countsSql = "SELECT COALESCE(revisitGroupId, id) as g, COUNT(*) as c FROM clues WHERE COALESCE(arrive, '') IN ('已到诊', '已到院')";
       const countsParams = [];
       if (req.query && req.query.month && /^\d{4}-\d{2}$/.test(req.query.month)) {
         const parts = req.query.month.split('-');

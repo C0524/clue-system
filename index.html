@@ -293,7 +293,7 @@
         <div class="pagination">
           <div class="page-size">每页显示：<select v-model="pageSize" @change="resetPage"><option>10</option><option>20</option><option>50</option><option>100</option></select> 条</div>
           <div class="controls">第 {{currentPage}} 页 / 共 {{totalPage}} 页 <button @click="prevPage" :disabled="currentPage==1">上一页</button> <button @click="nextPage" :disabled="currentPage==totalPage">下一页</button></div>
-          <div class="total">总计：{{totalCount}} 条（过期单：{{ expiredCount }}）</div>
+          <div class="total">总计：{{menuTotalCount}} 条  话单：{{menuPublicPoolCount}} 条  待到诊：{{menuPendingVisitCount}} 条  已到诊：{{menuArrivedVisitCount}} 条</div>
           <div class="unvisited"><div style="display:inline-block;margin-right:12px">未回访：{{ unvisitedTotal }} 条</div><div style="display:inline-block">今日未回访：{{ unvisitedToday }} 条</div></div>
         </div>
       </div>
@@ -394,7 +394,7 @@
         <div class="pagination">
           <div class="page-size">每页显示：<select v-model="publicPoolPageSize" @change="resetPublicPoolPage"><option>10</option><option>20</option><option>50</option><option>100</option></select> 条</div>
           <div class="controls">第 {{publicPoolCurrentPage}} 页 / 共 {{publicPoolTotalPage}} 页 <button @click="prevPublicPoolPage" :disabled="publicPoolCurrentPage==1">上一页</button> <button @click="nextPublicPoolPage" :disabled="publicPoolCurrentPage==publicPoolTotalPage">下一页</button></div>
-          <div class="total">总计：{{publicPoolTotalCount}} 条</div>
+          <div class="total">总计：{{menuTotalCount}} 条  话单：{{menuPublicPoolCount}} 条  待到诊：{{menuPendingVisitCount}} 条  已到诊：{{menuArrivedVisitCount}} 条</div>
         </div>
       </div>
 
@@ -527,7 +527,7 @@
         <div class="pagination">
           <div class="page-size">每页显示：<select v-model="bookPageSize" @change="resetBookPage"><option>10</option><option>20</option><option>50</option><option>100</option></select> 条</div>
           <div class="controls">第 {{bookCurrentPage}} 页 / 共 {{bookTotalPage}} 页 <button @click="prevBookPage" :disabled="bookCurrentPage==1">上一页</button> <button @click="nextBookPage" :disabled="bookCurrentPage==bookTotalPage">下一页</button></div>
-          <div class="total">总计：{{showBookList.length}} 条</div>
+          <div class="total">总计：{{menuTotalCount}} 条  话单：{{menuPublicPoolCount}} 条  待到诊：{{menuPendingVisitCount}} 条  已到诊：{{menuArrivedVisitCount}} 条</div>
         </div>
       </div>
 
@@ -1101,7 +1101,7 @@
         <div class="pagination" style="margin-top:10px;">
           <div class="page-size">每页显示：<select v-model="revisitPageSize" @change="resetRevisitPage"><option>10</option><option>20</option><option>50</option><option>100</option></select> 条</div>
           <div class="controls">第 {{revisitCurrentPage}} 页 / 共 {{revisitTotalPage}} 页 <button @click="prevRevisitPage" :disabled="revisitCurrentPage==1">上一页</button> <button @click="nextRevisitPage" :disabled="revisitCurrentPage==revisitTotalPage">下一页</button></div>
-          <div class="total">总计：{{revisitShowList.length}} 条</div>
+          <div class="total">总计：{{menuTotalCount}} 条  话单：{{menuPublicPoolCount}} 条  待到诊：{{menuPendingVisitCount}} 条  已到诊：{{menuArrivedVisitCount}} 条</div>
         </div>
       </div>
 
@@ -1496,8 +1496,8 @@
                 </div>
               </div>
 
-              <!-- 新增两行：开药天数/剂型；挂号费/药费/治疗费（仅在预约记录 tab==6 时显示） -->
-              <template v-if="tab==6">
+              <!-- 开药天数/剂型/药费/治疗费：预约记录与复诊管理详情均可查看和编辑 -->
+              <template v-if="tab==6 || tab==9">
                 <div class="detail-line detail-grid">
                   <div class="detail-label">开药天数：</div>
                   <div class="detail-val" v-if="!detailEditing">{{ currentDetail.medicineDay || '-' }}</div>
@@ -2081,6 +2081,10 @@ window.app = new Vue({
     unvisitedTotal: 0,
     unvisitedToday: 0,
     expiredCount: 0,
+    menuTotalCount: 0,
+    menuPublicPoolCount: 0,
+    menuPendingVisitCount: 0,
+    menuArrivedVisitCount: 0,
     // tooltip for expired reason
     tooltipVisible: false,
     tooltipText: '',
@@ -2346,6 +2350,7 @@ window.app = new Vue({
       this.bindNumberWheelGuard();
     });
 
+    try{ this.refreshMenuCounts(); }catch(e){}
     // Setup server-version polling to detect backend restarts and trigger reload or partial refresh
     const checkServerVersionOnce = async () => {
       try{
@@ -2593,6 +2598,7 @@ window.app = new Vue({
       this.logout();
     },
     async refreshCurrentTabAfterSave(){
+      await this.refreshMenuCounts();
       if(this.tab === 2){
         await this.getList(this.currentPage || 1);
         return;
@@ -2603,6 +2609,10 @@ window.app = new Vue({
       }
       if(this.tab === 8){
         await this.getPublicPoolList(this.publicPoolCurrentPage || 1);
+        return;
+      }
+      if(this.tab === 9){
+        await this.getRevisitList();
         return;
       }
       await this.getList(this.currentPage || 1);
@@ -3847,7 +3857,7 @@ window.app = new Vue({
           }
         }catch(e){ console.warn('validate booking required fields failed', e); }
 
-        if(this.user && this.user.role === '医助' && this.tab == 6 && !assistantBookedVisitDateOnly){
+        if(this.user && this.user.role === '医助' && (this.tab == 6 || this.tab == 9) && !assistantBookedVisitDateOnly){
           // 如果 medicineDay 表示未开药或未支付（选项以 '未' 开头），则剂型不必填
           const md = (this.editDetail && this.editDetail.medicineDay) ? String(this.editDetail.medicineDay) : '';
           const needDosageForm = !(md && md.startsWith('未'));
@@ -3946,6 +3956,13 @@ window.app = new Vue({
         this.detailEditing = false;
         this.showMsg('保存成功');
         await this.refreshCurrentTabAfterSave();
+        if(this.tab == 9){
+          const refreshedRevisit = (this.revisitList || []).find(item => String(item.id) === String(this.currentDetail && this.currentDetail.id));
+          if(refreshedRevisit){
+            this.currentDetail = Object.assign({}, this.currentDetail || {}, refreshedRevisit);
+            this.editDetail = JSON.parse(JSON.stringify(this.currentDetail));
+          }
+        }
       }catch(e){ console.error('saveDetailEdits error', e); this.showMsg('保存失败','error'); }
       finally{ this.isLoading = false; this.detailSaving = false; }
     },
@@ -5564,6 +5581,20 @@ window.app = new Vue({
       return (window.ClueCluesApi && typeof window.ClueCluesApi.expiredCount === 'function')
         ? await window.ClueCluesApi.expiredCount(this)
         : await this.apiCall('/api/expiredCount');
+    },
+    async fetchMenuCounts(){
+      return this.apiCall('/api/menuCounts');
+    },
+    async refreshMenuCounts(){
+      try{
+        const d = await this.fetchMenuCounts();
+        if(d && d.code === 200 && d.data){
+          this.menuTotalCount = Number(d.data.total) || 0;
+          this.menuPublicPoolCount = Number(d.data.publicPool) || 0;
+          this.menuPendingVisitCount = Number(d.data.pendingVisit) || 0;
+          this.menuArrivedVisitCount = Number(d.data.arrivedVisit) || 0;
+        }
+      }catch(e){ console.warn('refresh menuCounts failed', e); }
     },
     async fetchBookList(queryString){
       const q = queryString || '';
